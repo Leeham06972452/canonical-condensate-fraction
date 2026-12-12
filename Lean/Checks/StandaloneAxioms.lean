@@ -1,0 +1,18 @@
+import BoseEinstein.StandaloneResult
+import BoseEinstein.NormalPhaseKernelDecay
+
+#check (BoseEinstein.standaloneTheorem1 : BoseEinstein.StandaloneTheorem1)
+#check (BoseEinstein.standaloneCorollary2 : BoseEinstein.StandaloneCorollary2)
+#check (BoseEinstein.standaloneTheorem1_and_corollary2 :
+  BoseEinstein.StandaloneTheorem1 ∧ BoseEinstein.StandaloneCorollary2)
+
+#print axioms BoseEinstein.standaloneTheorem1
+#print axioms BoseEinstein.standaloneCorollary2
+#print axioms BoseEinstein.standaloneTheorem1_and_corollary2
+#print axioms BoseEinstein.eventually_normalPhase_openCycleKernel_le_exp
+#print axioms BoseEinstein.thermodynamic_variableCutoffError_le
+#print axioms BoseEinstein.eventually_admissibleHardSphereOccupationLaw
+#print axioms BoseEinstein.isSelfAdjoint_boundedHamiltonian
+#print axioms BoseEinstein.isSelfAdjoint_dirichletHamiltonian
+#print axioms BoseEinstein.meanSquareError_eq_integral_sSup
+#print axioms BoseEinstein.tendsto_cutoffLimitError

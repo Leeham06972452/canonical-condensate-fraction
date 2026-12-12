@@ -1,0 +1,176 @@
+import BoseEinstein.GoodSiteRouteAcceptance
+import BoseEinstein.GoodSiteRouteAcceptanceCoarsening
+
+/-!
+# Recursive badness and acceptance on the periodic hierarchy
+
+Subdivision addresses identify the binary witnesses with distinct lattice
+vertices. Cutting a recursive badness test at the coarse grid preserves its
+value, so the packing bound applies to the witnesses above that grid.
+-/
+
+namespace BoseEinstein.GoodSiteRouting
+
+open MeasureTheory
+open scoped ENNReal
+
+private theorem nextPoint_injective (b l : ℕ) : Function.Injective (nextPoint b l) := by
+  intro x y h
+  apply finePoint_injective
+  unfold nextPoint at h
+  exact Equiv.injective _ h
+
+private def reindex {b l m : ℕ} (h : l = m) : Child (b ^ l) ≃ Child (b ^ m) :=
+  Equiv.cast (congrArg (fun k ↦ Child (b ^ k)) h)
+
+private theorem reindex_pred {b l m : ℕ} (h : l = m)
+    (leaf : (j : ℕ) → Child (b ^ j) → Prop) (p : Child (b ^ l)) :
+    leaf m (reindex h p) = leaf l p := by
+  subst m
+  rfl
+
+/-- Read a child address below a block in the periodic hierarchy. -/
+def followAddress {b : ℕ} : (d l : ℕ) → Child (b ^ l) → BadBlock.Address (Child b) d →
+    Child (b ^ (l + d))
+  | 0, _, p, _ => p
+  | d + 1, l, p, a => reindex (by omega : l + 1 + d = l + (d + 1))
+      (followAddress d (l + 1) (nextPoint b l (p, a 0)) (Fin.tail a))
+
+theorem followAddress_injective {b : ℕ} (d l : ℕ) :
+    Function.Injective (fun x : Child (b ^ l) × BadBlock.Address (Child b) d ↦
+      followAddress d l x.1 x.2) := by
+  induction d generalizing l with
+  | zero =>
+    intro x y h
+    refine Prod.ext h ?_
+    exact funext fun i ↦ Fin.elim0 i
+  | succ d ih =>
+    intro x y h
+    let x' : Child (b ^ (l + 1)) × BadBlock.Address (Child b) d :=
+      (nextPoint b l (x.1, x.2 0), Fin.tail x.2)
+    let y' : Child (b ^ (l + 1)) × BadBlock.Address (Child b) d :=
+      (nextPoint b l (y.1, y.2 0), Fin.tail y.2)
+    let e := reindex (b := b) (by omega : l + 1 + d = l + (d + 1))
+    have hLift : e (followAddress d (l + 1) x'.1 x'.2) =
+        e (followAddress d (l + 1) y'.1 y'.2) := h
+    have hPair : x' = y' := ih (l + 1) (e.injective hLift)
+    have hChild := nextPoint_injective b l (congrArg Prod.fst hPair)
+    have hp : x.1 = y.1 := congrArg (fun uv : Child (b ^ l) × Child b ↦ uv.1) hChild
+    have h0 : x.2 0 = y.2 0 := congrArg (fun uv : Child (b ^ l) × Child b ↦ uv.2) hChild
+    have hTail : Fin.tail x.2 = Fin.tail y.2 := congrArg Prod.snd hPair
+    refine Prod.ext hp ?_
+    exact (Fin.cons_self_tail x.2).symm.trans (by
+      rw [h0, hTail, Fin.cons_self_tail])
+
+/-- Badness at a parent checks for two separated recursively bad children. -/
+def recursiveBad {b : ℕ} (leaf : (l : ℕ) → Child (b ^ l) → Prop) :
+    (d l : ℕ) → Child (b ^ l) → Prop
+  | 0, l, p => leaf l p
+  | d + 1, l, p => ∃ u v : Child b, Separated u v ∧
+      recursiveBad leaf d (l + 1) (nextPoint b l (p, u)) ∧
+      recursiveBad leaf d (l + 1) (nextPoint b l (p, v))
+
+theorem recursiveBad_add {b : ℕ} (leaf : (l : ℕ) → Child (b ^ l) → Prop)
+    (d k l : ℕ) (p : Child (b ^ l)) :
+    recursiveBad leaf (d + k) l p ↔ recursiveBad (recursiveBad leaf k) d l p := by
+  induction d generalizing l with
+  | zero => simp [recursiveBad]
+  | succ d ih => simp [Nat.succ_add, recursiveBad, ih]
+
+theorem recursiveBad_iff_isBad {b : ℕ} (leaf : (l : ℕ) → Child (b ^ l) → Prop)
+    (d l : ℕ) (p : Child (b ^ l)) :
+    recursiveBad leaf d l p ↔
+      BadBlock.IsBad Separated d (fun a ↦ leaf (l + d) (followAddress d l p a)) := by
+  induction d generalizing l with
+  | zero => rfl
+  | succ d ih =>
+    simp only [recursiveBad, BadBlock.IsBad, followAddress, Fin.cons_zero, Fin.tail_cons, reindex_pred, ih]
+
+theorem separated_ne {b : ℕ} ⦃x y : Child b⦄ (h : Separated x y) : x ≠ y := by
+  rintro rfl
+  obtain ⟨i, hi⟩ := h
+  simp [Nat.dist] at hi
+
+/-- A bad block at distance `d` above a reference grid has a binary witness
+of `2^d` distinct sites in that grid. -/
+theorem measure_recursiveBad_le {Ω : Type*} [MeasurableSpace Ω] {b : ℕ} (hb : 0 < b)
+    (μ : Measure Ω) (leaf : Ω → (l : ℕ) → Child (b ^ l) → Prop)
+    (d l : ℕ) (p : Child (b ^ l)) (q : ℝ≥0∞)
+    (hJoint : ∀ S : Finset (Child (b ^ (l + d))),
+      μ {ω | ∀ x ∈ S, leaf ω (l + d) x} ≤ q ^ S.card) :
+    μ {ω | recursiveBad (leaf ω) d l p} ≤ (((b : ℝ≥0∞) ^ 6) * q) ^ (2 ^ d : ℕ) := by
+  let _ : Nonempty (Child b) := ⟨fun _ ↦ ⟨0, hb⟩⟩
+  let f : BadBlock.Address (Child b) d ↪ Child (b ^ (l + d)) :=
+    ⟨followAddress d l p, fun a a' h ↦ by
+      have hPair : (p, a) = (p, a') := followAddress_injective d l h
+      exact congrArg Prod.snd hPair⟩
+  have hSet : {ω | recursiveBad (leaf ω) d l p} =
+      {ω | BadBlock.IsBad Separated d (fun a ↦ leaf ω (l + d) (f a))} :=
+    Set.ext fun ω ↦ recursiveBad_iff_isBad (leaf ω) d l p
+  rw [hSet]
+  simpa [Child, Fintype.card_pi, ← pow_mul] using
+    measure_addressBlock_bad_le μ Separated (fun {_ _} h ↦ separated_ne h) d f
+      (fun ω ↦ leaf ω (l + d)) q hJoint
+
+/-- The good-block environment generated by a badness predicate on the fine
+grid at `depth`. Values of `leaf` at other levels do not enter the test. -/
+def recursivelyGood {b : ℕ} (depth : ℕ) (leaf : (l : ℕ) → Child (b ^ l) → Prop)
+    (l : ℕ) (p : Child (b ^ l)) : Prop :=
+  l ≤ depth → ¬ recursiveBad leaf (depth - l) l p
+
+@[simp] theorem recursivelyGood_at_depth {b : ℕ} (depth : ℕ)
+    (leaf : (l : ℕ) → Child (b ^ l) → Prop) (p : Child (b ^ depth)) :
+    recursivelyGood depth leaf depth p ↔ ¬ leaf depth p := by
+  simp [recursivelyGood, recursiveBad]
+
+theorem recursivelyGood_near {b depth : ℕ} (leaf : (l : ℕ) → Child (b ^ l) → Prop)
+    (l : ℕ) (p : Child (b ^ l)) (hp : recursivelyGood depth leaf l p) (u v : Child b)
+    (hu : ¬ recursivelyGood depth leaf (l + 1) (nextPoint b l (p, u)))
+    (hv : ¬ recursivelyGood depth leaf (l + 1) (nextPoint b l (p, v))) : ¬ Separated u v := by
+  classical
+  simp only [recursivelyGood, not_imp, not_not] at hu hv
+  intro hSep
+  apply hp (by omega)
+  have hd : depth - l = (depth - (l + 1)) + 1 := by omega
+  rw [hd]
+  exact ⟨u, v, hSep, hu.2, hv.2⟩
+
+theorem measurableSet_recursiveBad {Ω : Type*} [MeasurableSpace Ω] {b : ℕ}
+    (leaf : Ω → (l : ℕ) → Child (b ^ l) → Prop)
+    (hLeaf : ∀ l (v : Child (b ^ l)), MeasurableSet {ω | leaf ω l v})
+    (d l : ℕ) (p : Child (b ^ l)) : MeasurableSet {ω | recursiveBad (leaf ω) d l p} := by
+  classical
+  induction d generalizing l with
+  | zero => exact hLeaf l p
+  | succ d ih =>
+    let E (uv : Child b × Child b) : Set Ω := {ω | Separated uv.1 uv.2 ∧
+      recursiveBad (leaf ω) d (l + 1) (nextPoint b l (p, uv.1)) ∧
+      recursiveBad (leaf ω) d (l + 1) (nextPoint b l (p, uv.2))}
+    have he : {ω | recursiveBad (leaf ω) (d + 1) l p} = ⋃ uv, E uv := by
+      ext ω
+      simp only [Set.mem_ofPred_eq, Set.mem_iUnion, recursiveBad, E, Prod.exists]
+    rw [he]
+    refine MeasurableSet.iUnion fun uv ↦ ?_
+    by_cases hSep : Separated uv.1 uv.2
+    · have hE : E uv = {ω | recursiveBad (leaf ω) d (l + 1) (nextPoint b l (p, uv.1))} ∩
+          {ω | recursiveBad (leaf ω) d (l + 1) (nextPoint b l (p, uv.2))} := by
+        ext ω
+        simp only [E, hSep, true_and, Set.mem_inter_iff, Set.mem_ofPred_eq]
+      rw [hE]
+      exact (ih (l + 1) (nextPoint b l (p, uv.1))).inter (ih (l + 1) (nextPoint b l (p, uv.2)))
+    · simp [E, hSep]
+
+theorem measurableSet_recursivelyGood {Ω : Type*} [MeasurableSpace Ω] {b : ℕ}
+    (leaf : Ω → (l : ℕ) → Child (b ^ l) → Prop)
+    (hLeaf : ∀ l (v : Child (b ^ l)), MeasurableSet {ω | leaf ω l v})
+    (depth l : ℕ) (p : Child (b ^ l)) : MeasurableSet {ω | recursivelyGood depth (leaf ω) l p} := by
+  by_cases hl : l ≤ depth
+  · have he : {ω | recursivelyGood depth (leaf ω) l p} =
+        {ω | recursiveBad (leaf ω) (depth - l) l p}ᶜ := by
+      ext ω
+      simp only [Set.mem_compl_iff, Set.mem_ofPred_eq, recursivelyGood, hl, true_implies]
+    rw [he]
+    exact (measurableSet_recursiveBad leaf hLeaf (depth - l) l p).compl
+  · simp [recursivelyGood, hl]
+
+end BoseEinstein.GoodSiteRouting
